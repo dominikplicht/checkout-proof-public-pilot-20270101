@@ -1,1 +1,1 @@
-public func syntheticValue() -> Int { 0 }
+public func syntheticValue() -> Int { 42 }
