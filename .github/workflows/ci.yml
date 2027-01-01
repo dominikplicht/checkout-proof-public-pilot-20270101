@@ -1,0 +1,94 @@
+name: ci
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0 (pinned by SHA, Node 24)
+        with:
+          persist-credentials: false
+      # >>> checkout proof
+      - name: Checkout proof (start)
+        env:
+          PROOF_PHASE: START
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          env = os.environ
+          git = lambda name: subprocess.run(["git", "rev-parse", "--verify", name], check=True, capture_output=True, text=True).stdout.strip()
+          folder = os.path.join(env["RUNNER_TEMP"], "forge-checkout-proof")
+          os.makedirs(folder, exist_ok=True)
+          proof = {
+              "format": "forge-checkout-proof/0.1", "phase": env["PROOF_PHASE"],
+              "repo_id": int(env["GITHUB_REPOSITORY_ID"]), "run_id": int(env["GITHUB_RUN_ID"]),
+              "attempt": int(env["GITHUB_RUN_ATTEMPT"]), "event": env["GITHUB_EVENT_NAME"],
+              "workflow_path": env["GITHUB_WORKFLOW_REF"].split("@")[0].split("/", 2)[2],
+              "workflow_sha": env["GITHUB_WORKFLOW_SHA"],
+              "commit": git("HEAD^{commit}"), "tree": git("HEAD^{tree}"),
+          }
+          with open(os.path.join(folder, env["PROOF_PHASE"].lower() + ".json"), "w") as file:
+              json.dump(proof, file)
+          PY
+      # <<< checkout proof
+      - name: Toolchain
+        run: xcodebuild -version && swift --version
+      - name: Kit tests (warnings as errors)
+        working-directory: Kit
+        run: swift test -Xswiftc -warnings-as-errors
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen --version
+          xcodegen generate --spec project.yml --quiet
+      - name: Build app targets (unsigned, warnings as errors)
+        run: |
+          set -euo pipefail
+          for platform in $(python3 -c 'import json; print(" ".join(json.load(open(".forge/project.json"))["platforms"]))'); do
+            case "$platform" in
+              ios) destination="generic/platform=iOS Simulator" ;;
+              macos) destination="generic/platform=macOS" ;;
+              *) echo "Unknown platform: $platform"; exit 1 ;;
+            esac
+            echo "::group::$platform"
+            xcodebuild build -project CheckoutProofDemo.xcodeproj -scheme CheckoutProofDemo \
+              -destination "$destination" FORGE_WARNINGS_AS_ERRORS=YES \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO -quiet
+            echo "::endgroup::"
+          done
+      # >>> checkout proof
+      - name: Checkout proof (end)
+        env:
+          PROOF_PHASE: END
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess
+          env = os.environ
+          git = lambda name: subprocess.run(["git", "rev-parse", "--verify", name], check=True, capture_output=True, text=True).stdout.strip()
+          folder = os.path.join(env["RUNNER_TEMP"], "forge-checkout-proof")
+          os.makedirs(folder, exist_ok=True)
+          proof = {
+              "format": "forge-checkout-proof/0.1", "phase": env["PROOF_PHASE"],
+              "repo_id": int(env["GITHUB_REPOSITORY_ID"]), "run_id": int(env["GITHUB_RUN_ID"]),
+              "attempt": int(env["GITHUB_RUN_ATTEMPT"]), "event": env["GITHUB_EVENT_NAME"],
+              "workflow_path": env["GITHUB_WORKFLOW_REF"].split("@")[0].split("/", 2)[2],
+              "workflow_sha": env["GITHUB_WORKFLOW_SHA"],
+              "commit": git("HEAD^{commit}"), "tree": git("HEAD^{tree}"),
+          }
+          with open(os.path.join(folder, env["PROOF_PHASE"].lower() + ".json"), "w") as file:
+              json.dump(proof, file)
+          PY
+      # <<< checkout proof
+      # >>> checkout proof
+      - name: Keep the checkout proof
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: forge-checkout-proof-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/forge-checkout-proof/*.json
+          if-no-files-found: error
+          retention-days: 7
+      # <<< checkout proof

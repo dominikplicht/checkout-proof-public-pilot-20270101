@@ -1,0 +1,26 @@
+name: CheckoutProofDemo
+options:
+  deploymentTarget:
+    macOS: "26.0"
+packages:
+  Kit:
+    path: Kit
+targets:
+  CheckoutProofDemo:
+    type: application
+    platform: macOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: org.example.checkoutproofdemo
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "6.0"
+        SWIFT_TREAT_WARNINGS_AS_ERRORS: "$(FORGE_WARNINGS_AS_ERRORS)"
+        CODE_SIGNING_ALLOWED: NO
+    dependencies:
+      - package: Kit
+schemes:
+  CheckoutProofDemo:
+    build:
+      targets:
+        CheckoutProofDemo: all
